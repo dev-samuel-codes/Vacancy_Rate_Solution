@@ -3,66 +3,128 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 from sklearn.ensemble import HistGradientBoostingRegressor
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_absolute_error, r2_score
 
-
 # 파일 불러오기
-data = pd.read_csv("backend/data/survival_model_dataset.csv")
-
-# 사용하지 않을 데이터 제거
-data = data.drop(columns=["period", "region"])
-
-# 문자열 범주형 데이터를 더미 변수로 변환
-data = pd.get_dummies(
-    data,
-    columns = ["district", "business_type"],
-    dtype = int
-)
+data = pd.read_csv("backend/data/vacancy_rate_model_reinforce_dataset.csv")
 
 # 특성값과 타깃값 설정
-target_column = "vacancy_rate"
+target_column = "target_vacancy_rate_3m"
+drop_columns = [
+    # 임대료 변화량 관련 컬럼
+    "lag_3_month_rent_per_sqm",
+    "rent_per_sqm_change_3m",
 
-x = data.drop(columns=[target_column, "target_survived_over_1_year"])
-y = data[target_column]
+    # 날짜 문자열 및 기간 컬럼
+    "month_period",
+    "date",
+    "quarter_period",
+
+    # 데이터 출처 관련 컬럼
+    "vacancy_source_statbl_id",
+    "monthly_rent_per_sqm_source_statbl_id",
+    "rent_price_index_source_statbl_id",
+    "target_data_source",
+    "monthly_augmentation_method",
+    "project_feature_source",
+
+    # 정답성 컬럼
+    "target_vacancy_rate",
+    "target_vacancy_rate_3m",
+
+    # 새 타깃 컬럼
+    target_column,
+]
+
+# 3개월 뒤 미래예측 타깃값 설정
+data = data.sort_values(["market_name", "building_type", "date"])
+data["target_vacancy_rate_3m"] = (
+    data.groupby(["market_name", "building_type"])["vacancy_rate"]
+    .shift(-3)
+)
+
+# NaN 값 제거
+data = data.dropna(subset=["target_vacancy_rate_3m"])
+
+categorical_columns = [
+    "region",
+    "district",
+    "district_source",
+    "geo_level",
+    "market_group",
+    "market_name",
+    "building_type",
+    "building_type_label",
+]
 
 # 훈련데이터와 테스트데이터 분리
-x_train, x_test, y_train, y_test = train_test_split(x, y, test_size=0.2, random_state=42)
-x_train, x_val, y_train, y_val = train_test_split(x_train, y_train, test_size=0.2, random_state=42)
+train_data = data[data["year"] <= 2023]
+val_data = data[data["year"] == 2024]
+test_data = data[data["year"] >= 2025]
+
+
+
+# 데이터 필터(특성값과 타깃값 세부설정)
+x_train = train_data.drop(columns=drop_columns)
+y_train = train_data[target_column]
+x_val = val_data.drop(columns=drop_columns)
+y_val = val_data[target_column]
+x_test = test_data.drop(columns=drop_columns)
+y_test = test_data[target_column]
+
+# 문자열을 더미 데이터로 변환
+x_train = pd.get_dummies(x_train, columns=categorical_columns, dtype=int)
+x_val = pd.get_dummies(x_val, columns=categorical_columns, dtype=int)
+x_test = pd.get_dummies(x_test, columns=categorical_columns, dtype=int)
+x_val = x_val.reindex(columns=x_train.columns, fill_value=0)
+x_test = x_test.reindex(columns=x_train.columns, fill_value=0)
 
 # 공실률 예측 회귀 모델 학습
 def vacancy_model(x_train, y_train, x_test, y_test, x_val, y_val, columns):
     model = HistGradientBoostingRegressor(
         learning_rate=0.05,
         max_iter=300,
-        max_leaf_nodes=31,
+        max_leaf_nodes=100,
         random_state=42
     )
 
     model.fit(x_train, y_train)
 
+    train_pred = model.predict(x_train)
     val_pred = model.predict(x_val)
     test_pred = model.predict(x_test)
-    
-    print("검증 MAE:", mean_absolute_error(y_val, val_pred))
-    print("검증 R2:", r2_score(y_val, val_pred))
 
+    print("\n\n==================================")
+    print("train score")
+    print("MAE: ", mean_absolute_error(y_train, train_pred))
+    print("R2: ", r2_score(y_train, train_pred))
+    print("==================================\n")
+    
+    print("==================================")
+    print("val score")
+    print("MAE:", mean_absolute_error(y_val, val_pred))
+    print("R2:", r2_score(y_val, val_pred))
+    print("=================================\n")
+
+    print("=================================")
+    print("test score")
     print("테스트 MAE:", mean_absolute_error(y_test, test_pred))
     print("테스트 R2:", r2_score(y_test, test_pred))
+    print("=================================")
 
     # 학습 모델 저장
     joblib.dump(model, "backend/models/model.pkl")
     joblib.dump(
         {
             "columns": columns,
-            "drop_columns": ["period", "region", "target_survived_over_1_year"],
-            "categorical_columns": ["district", "business_type"],
-            "target_column": "vacancy_rate"
+            "drop_columns": drop_columns,
+            "categorical_columns": categorical_columns,
+            "target_column": target_column
         },
        "backend/models/preprocessor.pkl"
     )
 
-vacancy_model(x_train, y_train, x_test, y_test, x_val, y_val, x.columns.tolist())
+vacancy_model(x_train, y_train, x_test, y_test, x_val, y_val, x_train.columns.tolist())
 
 # 그래프로 확인
 def display(x_train, y_train, x_val, y_val, x_test, y_test):
@@ -89,4 +151,4 @@ def display(x_train, y_train, x_val, y_val, x_test, y_test):
     plt.legend()
     plt.show()
 
-display()
+display(x_train, y_train, x_val, y_val, x_test, y_test)
