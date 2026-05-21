@@ -104,9 +104,9 @@ def vacancy_model(x_train, y_train, x_test, y_test, x_val, y_val, columns):
     print("val score")
     print("MAE:", mean_absolute_error(y_val, val_pred))
     print("R2:", r2_score(y_val, val_pred))
-    print("=================================\n")
+    print("==================================\n")
 
-    print("=================================")
+    print("==================================")
     print("test score")
     print("테스트 MAE:", mean_absolute_error(y_test, test_pred))
     print("테스트 R2:", r2_score(y_test, test_pred))
