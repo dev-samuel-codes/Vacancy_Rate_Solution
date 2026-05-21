@@ -32,6 +32,10 @@ drop_columns = [
     "target_vacancy_rate",
     "target_vacancy_rate_3m",
 
+    # 데이터 출처 관련 컬럼
+    "industry_feature_source",
+    "industry_feature_geo_level",
+
     # 새 타깃 컬럼
     target_column,
 ]
@@ -39,7 +43,7 @@ drop_columns = [
 # 3개월 뒤 미래예측 타깃값 설정
 data = data.sort_values(["market_name", "building_type", "date"])
 data["target_vacancy_rate_3m"] = (
-    data.groupby(["market_name", "building_type"])["vacancy_rate"]
+    data.groupby(["market_name", "building_type", "business_type"])["vacancy_rate"]
     .shift(-3)
 )
 
@@ -55,6 +59,7 @@ categorical_columns = [
     "market_name",
     "building_type",
     "building_type_label",
+    "business_type"
 ]
 
 # 훈련데이터와 테스트데이터 분리
