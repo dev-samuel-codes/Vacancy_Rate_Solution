@@ -8,8 +8,17 @@ from sklearn.metrics import mean_absolute_error, r2_score
 # 파일 불러오기
 data = pd.read_csv("backend/data/vacancy_rate_model_reinforce_dataset.csv")
 
+
+def nonzero_mape(y_true, y_pred):
+    mask = y_true != 0
+    if not mask.any():
+        return float("nan")
+    return (abs((y_true[mask] - y_pred[mask]) / y_true[mask])).mean()
+
 # 특성값과 타깃값 설정
-target_column = "target_vacancy_rate_3m"
+# 현재 업종 보정 공실률은 피처로 사용하고, 3개월 뒤 업종 보정 공실률만 타깃으로 학습한다.
+target_source_column = "target_industry_adjusted_vacancy_rate"
+target_column = "target_industry_adjusted_vacancy_rate_3m"
 drop_columns = [
     # 임대료 변화량 관련 컬럼
     "lag_3_month_rent_per_sqm",
@@ -31,24 +40,28 @@ drop_columns = [
     # 정답성 컬럼
     "target_vacancy_rate",
     "target_vacancy_rate_3m",
+    "target_industry_adjusted_vacancy_rate",
+    "target_industry_adjusted_vacancy_rate_3m",
 
     # 데이터 출처 관련 컬럼
     "industry_feature_source",
     "industry_feature_geo_level",
+    "industry_adjusted_vacancy_rate_source",
+    "industry_adjusted_vacancy_rate_method",
 
     # 새 타깃 컬럼
     target_column,
 ]
 
 # 3개월 뒤 미래예측 타깃값 설정
-data = data.sort_values(["market_name", "building_type", "date"])
-data["target_vacancy_rate_3m"] = (
-    data.groupby(["market_name", "building_type", "business_type"])["vacancy_rate"]
+data = data.sort_values(["market_name", "building_type", "business_type", "date"])
+data[target_column] = (
+    data.groupby(["market_name", "building_type", "business_type"])[target_source_column]
     .shift(-3)
 )
 
 # NaN 값 제거
-data = data.dropna(subset=["target_vacancy_rate_3m"])
+data = data.dropna(subset=[target_column, "industry_adjusted_vacancy_rate"])
 
 categorical_columns = [
     "region",
@@ -70,11 +83,11 @@ test_data = data[data["year"] >= 2025]
 
 
 # 데이터 필터(특성값과 타깃값 세부설정)
-x_train = train_data.drop(columns=drop_columns)
+x_train = train_data.drop(columns=drop_columns, errors="ignore")
 y_train = train_data[target_column]
-x_val = val_data.drop(columns=drop_columns)
+x_val = val_data.drop(columns=drop_columns, errors="ignore")
 y_val = val_data[target_column]
-x_test = test_data.drop(columns=drop_columns)
+x_test = test_data.drop(columns=drop_columns, errors="ignore")
 y_test = test_data[target_column]
 
 # 문자열을 더미 데이터로 변환
@@ -102,18 +115,21 @@ def vacancy_model(x_train, y_train, x_test, y_test, x_val, y_val, columns):
     print("\n\n==================================")
     print("train score")
     print("MAE: ", mean_absolute_error(y_train, train_pred))
+    print("MAPE(nonzero):", nonzero_mape(y_train, train_pred))
     print("R2: ", r2_score(y_train, train_pred))
     print("==================================\n")
     
     print("==================================")
     print("val score")
     print("MAE:", mean_absolute_error(y_val, val_pred))
+    print("MAPE(nonzero):", nonzero_mape(y_val, val_pred))
     print("R2:", r2_score(y_val, val_pred))
     print("==================================\n")
 
     print("==================================")
     print("test score")
     print("테스트 MAE:", mean_absolute_error(y_test, test_pred))
+    print("테스트 MAPE(nonzero):", nonzero_mape(y_test, test_pred))
     print("테스트 R2:", r2_score(y_test, test_pred))
     print("=================================")
 
@@ -124,7 +140,9 @@ def vacancy_model(x_train, y_train, x_test, y_test, x_val, y_val, columns):
             "columns": columns,
             "drop_columns": drop_columns,
             "categorical_columns": categorical_columns,
-            "target_column": target_column
+            "target_column": target_column,
+            "target_source_column": target_source_column,
+            "prediction_mode": "industry_adjusted_direct",
         },
        "backend/models/preprocessor.pkl"
     )

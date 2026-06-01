@@ -1,1 +1,1 @@
-# FastAPI 서버 시작점
+from backend.app.main import app

@@ -1,4 +1,4 @@
-import { MapPin, Phone, Mail, Globe, Facebook, Twitter, Instagram, Youtube, Sun, Moon } from 'lucide-react';
+import { MapPin, Phone, Mail, Globe, Facebook, Twitter, Instagram, Youtube, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from './ui/button';
 import { Separator } from './ui/separator';
@@ -260,17 +260,6 @@ export function Footer() {
                 >
                   <Sun className="w-4 h-4 mr-1" />
                   {t.light}
-                </Button>
-                <Button 
-                  size="sm" 
-                  variant="outline" 
-                  className={`border-2 border-border text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary ${
-                    theme === 'dark' ? 'bg-primary text-primary-foreground border-primary' : ''
-                  }`}
-                  onClick={() => setTheme('dark')}
-                >
-                  <Moon className="w-4 h-4 mr-1" />
-                  {t.dark}
                 </Button>
               </div>
             </div>

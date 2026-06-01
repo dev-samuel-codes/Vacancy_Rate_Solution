@@ -10,6 +10,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
+# Frontend dependencies/build output
+node_modules/
+dist/
+
 # Virtual environments
 .venv/
 venv/
@@ -24,6 +28,7 @@ backend/app/data_sources.py
 backend/data_source_notes.md
 backend/scripts/*
 !backend/scripts/train_model.py
+!backend/scripts/train_delta_model.py
 
 # Local test scripts
 backend/tests

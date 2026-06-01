@@ -7,8 +7,8 @@ import { useAuth } from './AuthProvider';
 const navItems = [
   { name: '홈', to: '/' },
   { name: '지도', to: '/map' },
-  { name: '공실 상가 검색', to: '/search' },
-  { name: '추후 공실 상가 예측', to: '/prediction' },
+  { name: '서울 상권 검색', to: '/search' },
+  { name: '서울 공실률 예측', to: '/prediction' },
   { name: '나의 창업 도움받기', to: '/startup' },
   { name: '정책 시뮬레이션', to: '/simulation' },
 ];

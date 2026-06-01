@@ -1,1 +1,3 @@
-# 요청/응답 데이터 형식
+from backend.app.schemas import MarketPrediction
+
+__all__ = ["MarketPrediction"]

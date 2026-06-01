@@ -19,12 +19,12 @@ const UnifiedCard = ({
   hover?: boolean,
   variant?: "default" | "stat" | "trust" | "service"
 }) => {
-  const baseClasses = "bg-card dark:bg-card border border-border/50 rounded-2xl p-6 shadow-sm transition-all duration-300";
+  const baseClasses = "bg-card dark:bg-card border border-border/50 rounded-2xl p-4 shadow-sm transition-all duration-300";
   const hoverClasses = hover ? "hover:shadow-lg hover:border-primary/20 hover:-translate-y-1" : "";
   
   // Variant-specific classes for consistent dimensions
   const variantClasses = {
-    service: "min-h-[160px] flex flex-col",
+    service: "min-h-[124px] flex flex-col",
     stat: "min-h-[160px] flex flex-col justify-center text-center",
     trust: "min-h-[80px] flex flex-col justify-center p-3",
     default: ""
@@ -89,7 +89,7 @@ export function HeroSection() {
   ];
 
   return (
-    <section className="min-h-screen relative overflow-hidden bg-gradient-to-br from-background via-secondary/20 to-background pt-16">
+    <section className="h-screen relative overflow-hidden bg-gradient-to-br from-background via-secondary/20 to-background pt-16">
 
       {/* Background Image */}
       <div className="absolute inset-0 overflow-hidden">
@@ -106,27 +106,27 @@ export function HeroSection() {
       </div>
 
       <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col items-center justify-center min-h-screen py-16 text-center">
+        <div className="flex h-[calc(100vh-4rem)] flex-col items-center justify-center py-4 lg:py-6 text-center">
 
           {/* Hero Title and CTA Section */}
-          <div className="relative w-full mb-12">
+          <div className="relative w-full mb-4 lg:mb-5">
             {/* Content */}
-            <div className="relative z-10 py-16">
+            <div className="relative z-10 py-3 lg:py-4">
               {/* Headline - Better Typography */}
               <motion.div
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.8, delay: 0.1 }}
-                className="space-y-6 mb-8"
+                className="space-y-3 lg:space-y-4 mb-5"
               >
-                <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold leading-tight tracking-tight">{t.hero_title_1}<br /><span className="bg-gradient-to-r from-primary via-emerald-600 to-emerald-700 bg-clip-text text-transparent text-2xl sm:text-3xl lg:text-3xl">{t.hero_title_2}</span></h1>
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight tracking-tight">{t.hero_title_1}<br /><span className="bg-gradient-to-r from-primary via-emerald-600 to-emerald-700 bg-clip-text text-transparent text-xl sm:text-2xl lg:text-3xl">{t.hero_title_2}</span></h1>
 
                 {(t.hero_description || t.hero_features) && (
                   <motion.p
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.8, delay: 0.3 }}
-                    className="text-lg sm:text-xl text-muted-foreground max-w-2xl mx-auto leading-relaxed"
+                    className="text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto leading-relaxed"
                   >
                     {t.hero_description}
                     {t.hero_features && (
@@ -149,7 +149,7 @@ export function HeroSection() {
                 <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
                   <Button
                     size="lg"
-                    className="bg-primary hover:bg-primary/90 px-8 py-3.5 text-base font-semibold rounded-2xl shadow-sm hover:shadow-lg transition-all duration-300 group"
+                    className="bg-primary hover:bg-primary/90 px-6 py-3 text-sm font-semibold rounded-2xl shadow-sm hover:shadow-lg transition-all duration-300 group"
                     onClick={() => navigate('/search')}
                   >
                     <FileText className="w-5 h-5 mr-2" />
@@ -166,20 +166,20 @@ export function HeroSection() {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.6 }}
-            className="w-full max-w-5xl mb-12 relative"
+            className="w-full max-w-5xl relative"
           >
             {/* White Background Rectangle */}
-            <div className="absolute inset-0 bg-white/60 dark:bg-gray-900/60 backdrop-blur-md rounded-3xl shadow-xl -m-8 p-8" style={{ zIndex: -1 }} />
+            <div className="absolute inset-0 bg-white/60 dark:bg-gray-900/60 backdrop-blur-md rounded-3xl shadow-xl -m-4 p-4" style={{ zIndex: -1 }} />
 
-            <div className="relative z-10 p-8">
+            <div className="relative z-10 p-4">
               {(t.hero_main_services || t.hero_services_desc) && (
-                <div className="text-center mb-8">
-                  {t.hero_main_services && <h3 className="text-xl font-semibold text-foreground mb-2">{t.hero_main_services}</h3>}
+                <div className="text-center mb-4">
+                  {t.hero_main_services && <h3 className="text-lg font-semibold text-foreground mb-1">{t.hero_main_services}</h3>}
                   {t.hero_services_desc && <p className="text-sm text-muted-foreground">{t.hero_services_desc}</p>}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {popularServices.map((service, index) => (
                 <motion.div
                   key={service.title}
@@ -202,17 +202,17 @@ export function HeroSection() {
                     )}
                     
                     {/* Icon - Fixed at top */}
-                    <div className="w-12 h-12 bg-primary/10 border border-primary/20 rounded-2xl flex items-center justify-center mb-4 group-hover:bg-primary/15 group-hover:border-primary/30 transition-all duration-300 flex-shrink-0">
-                      <service.icon className="w-6 h-6 text-primary" />
+                    <div className="w-10 h-10 bg-primary/10 border border-primary/20 rounded-2xl flex items-center justify-center mb-3 group-hover:bg-primary/15 group-hover:border-primary/30 transition-all duration-300 flex-shrink-0">
+                      <service.icon className="w-5 h-5 text-primary" />
                     </div>
                     
                     {/* Content - Flexible space */}
                     <div className="flex-1 flex flex-col text-left">
-                      <h4 className="font-semibold text-base text-foreground mb-2 group-hover:text-primary transition-colors leading-tight">
+                      <h4 className="font-semibold text-sm text-foreground mb-1 group-hover:text-primary transition-colors leading-tight">
                         {service.title}
                       </h4>
                       {service.subtitle && (
-                        <p className="text-sm text-muted-foreground leading-relaxed">
+                        <p className="text-xs text-muted-foreground leading-relaxed">
                           {service.subtitle}
                         </p>
                       )}
@@ -235,27 +235,6 @@ export function HeroSection() {
             
           </motion.div>
 
-
-
-          {/* Subtle Scroll Indicator */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.8, delay: 1.7 }}
-            className="absolute bottom-8 left-1/2 transform -translate-x-1/2"
-          >
-            <motion.div
-              animate={{ y: [0, 6, 0] }}
-              transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-              className="w-5 h-8 border border-muted-foreground/30 rounded-full flex justify-center"
-            >
-              <motion.div
-                animate={{ y: [0, 8, 0] }}
-                transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-                className="w-1 h-2 bg-muted-foreground/50 rounded-full mt-1.5"
-              />
-            </motion.div>
-          </motion.div>
 
         </div>
       </div>
