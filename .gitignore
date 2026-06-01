@@ -4,6 +4,10 @@
 !.env.example
 data
 
+# Local logs and runtime traces
+*.log
+*.err.log
+
 # Python cache/build files
 __pycache__/
 *.py[cod]
@@ -22,6 +26,23 @@ env/
 # Sensitive or generated model/data artifacts
 backend/models/*.pkl
 backend/data/
+
+# Local reports, decks, and generated media
+outputs/
+memo_source.pdf
+*.pdf
+*.ppt
+*.pptx
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.mp4
+*.mov
+*.m4v
+
+# Generated architecture/presentation assets
+docs/architecture/
 
 # Local data-source and collection scripts
 backend/app/data_sources.py
