@@ -4,7 +4,8 @@ import { AlertCircle, CheckCircle, DollarSign, Lightbulb, MapPin, Target, Trendi
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } from 'recharts';
 import { Badge } from '../components/ui/badge';
 import { useAuth } from '../components/AuthProvider';
-import { ApiOptions, MarketPrediction, getMarkets, getOptions, getPrediction } from '../lib/api';
+import { MarketPrediction, getMarkets, getPrediction } from '../lib/api';
+import { useMarketSelection } from '../lib/useMarketSelection';
 
 function grade(score: number) {
   if (score >= 80) return { label: 'A', className: 'text-emerald-600 bg-emerald-100 border-emerald-200' };
@@ -16,16 +17,13 @@ function grade(score: number) {
 export function StartupPage() {
   const navigate = useNavigate();
   const { isLoggedIn } = useAuth();
-  const [options, setOptions] = useState<ApiOptions | null>(null);
-  const [marketGroup, setMarketGroup] = useState('');
-  const [marketName, setMarketName] = useState('');
-  const [buildingType, setBuildingType] = useState('');
-  const [businessType, setBusinessType] = useState('');
-  const [marketNames, setMarketNames] = useState<string[]>([]);
   const [baseline, setBaseline] = useState<MarketPrediction | null>(null);
   const [alternatives, setAlternatives] = useState<MarketPrediction[]>([]);
   const [budget, setBudget] = useState(5000);
   const [error, setError] = useState('');
+  const {
+    options, marketGroup, marketNames, marketName, buildingTypes, buildingType, businessTypes, businessType, select,
+  } = useMarketSelection(setError);
 
   useEffect(() => {
     if (!isLoggedIn) {
@@ -34,46 +32,32 @@ export function StartupPage() {
   }, [isLoggedIn, navigate]);
 
   useEffect(() => {
-    getOptions().then((data) => {
-      setOptions(data);
-      setMarketGroup(data.defaults.market_group);
-      setMarketName(data.defaults.market_name);
-      setBuildingType(data.defaults.building_type_label);
-      setBusinessType(data.defaults.business_type);
-    }).catch((err) => setError(err.message));
-  }, []);
-
-  useEffect(() => {
-    if (!options || !marketGroup) return;
-    getMarkets({ market_group: marketGroup, limit: 100 }).then((data) => {
-      const names = Array.from(new Set(data.items.map((item) => item.market_name))).sort();
-      setMarketNames(names);
-      if (!names.includes(marketName)) setMarketName(names[0] || '');
-    }).catch((err) => setError(err.message));
-  }, [options, marketGroup]);
-
-  useEffect(() => {
     if (!marketGroup || !marketName || !buildingType || !businessType) return;
+    let active = true;
+    setBaseline(null);
     getPrediction({
       market_group: marketGroup,
       market_name: marketName,
       building_type_label: buildingType,
       business_type: businessType,
     }).then((data) => {
+      if (!active) return;
       setBaseline(data);
       setError('');
-    }).catch((err) => setError(err.message));
+    }).catch((err) => { if (active) setError(err.message); });
 
+    setAlternatives([]);
     getMarkets({
       market_group: marketGroup,
       market_name: marketName,
       building_type_label: buildingType,
       limit: 20,
-    }).then((data) => setAlternatives(data.items.slice(0, 8))).catch(() => setAlternatives([]));
+    }).then((data) => { if (active) setAlternatives(data.items.slice(0, 8)); }).catch(() => { if (active) setAlternatives([]); });
+    return () => { active = false; };
   }, [marketGroup, marketName, buildingType, businessType]);
 
   const suitability = useMemo(() => {
-    if (!baseline) return 0;
+    if (baseline?.survival_rate_over_1_year == null) return null;
     const vacancyScore = Math.max(0, 100 - baseline.predicted_vacancy_rate_3m * 4);
     const survivalScore = baseline.survival_rate_over_1_year * 100;
     const closureScore = Math.max(0, 100 - baseline.closure_frequency * 1000);
@@ -82,7 +66,7 @@ export function StartupPage() {
     return Math.round((vacancyScore + survivalScore + closureScore + budgetScore + (100 - rentPressure)) / 5);
   }, [baseline, budget]);
 
-  const gradeInfo = grade(suitability);
+  const gradeInfo = suitability == null ? null : grade(suitability);
   const estimated = useMemo(() => {
     if (!baseline) return { initialCost: 0, monthlyRent: 0, riskReserve: 0 };
     const monthlyRent = Math.round(baseline.monthly_rent_per_sqm * 30);
@@ -91,18 +75,18 @@ export function StartupPage() {
     return { initialCost, monthlyRent, riskReserve };
   }, [baseline]);
 
-  const radarData = [
-    { factor: '공실 안정성', value: baseline ? Math.max(0, 100 - baseline.predicted_vacancy_rate_3m * 4) : 0 },
-    { factor: '생존율', value: baseline ? baseline.survival_rate_over_1_year * 100 : 0 },
-    { factor: '폐업 안정성', value: baseline ? Math.max(0, 100 - baseline.closure_frequency * 1000) : 0 },
+  const radarData = baseline?.survival_rate_over_1_year != null ? [
+    { factor: '공실 안정성', value: Math.max(0, 100 - baseline.predicted_vacancy_rate_3m * 4) },
+    { factor: '생존율', value: baseline.survival_rate_over_1_year * 100 },
+    { factor: '폐업 안정성', value: Math.max(0, 100 - baseline.closure_frequency * 1000) },
     { factor: '예산 적합', value: Math.min((budget / Math.max(estimated.initialCost, 1)) * 100, 100) },
-    { factor: '임대료 부담', value: baseline ? Math.max(0, 100 - baseline.monthly_rent_per_sqm / 1.5) : 0 },
-  ];
+    { factor: '임대료 부담', value: Math.max(0, 100 - baseline.monthly_rent_per_sqm / 1.5) },
+  ] : null;
 
   const comparisonData = alternatives.map((item) => ({
     name: item.business_type,
     예측공실률: item.predicted_vacancy_rate_3m,
-    생존율: Number((item.survival_rate_over_1_year * 100).toFixed(1)),
+    생존율: item.survival_rate_over_1_year == null ? null : Number((item.survival_rate_over_1_year * 100).toFixed(1)),
   }));
 
   return (
@@ -134,17 +118,17 @@ export function StartupPage() {
                 창업 희망 상권
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <select value={marketGroup} onChange={(event) => setMarketGroup(event.target.value)} className="h-10 rounded-xl border border-border/50 bg-background px-3 text-sm">
+                <select value={marketGroup} onChange={(event) => select('market_group', event.target.value)} className="h-10 rounded-xl border border-border/50 bg-background px-3 text-sm">
                   {options?.market_groups.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
-                <select value={marketName} onChange={(event) => setMarketName(event.target.value)} className="h-10 rounded-xl border border-border/50 bg-background px-3 text-sm">
+                <select value={marketName} onChange={(event) => select('market_name', event.target.value)} className="h-10 rounded-xl border border-border/50 bg-background px-3 text-sm">
                   {marketNames.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
-                <select value={buildingType} onChange={(event) => setBuildingType(event.target.value)} className="h-10 rounded-xl border border-border/50 bg-background px-3 text-sm">
-                  {options?.building_type_labels.map((value) => <option key={value} value={value}>{value}</option>)}
+                <select value={buildingType} onChange={(event) => select('building_type_label', event.target.value)} className="h-10 rounded-xl border border-border/50 bg-background px-3 text-sm">
+                  {buildingTypes.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
-                <select value={businessType} onChange={(event) => setBusinessType(event.target.value)} className="h-10 rounded-xl border border-border/50 bg-background px-3 text-sm">
-                  {options?.business_types.map((value) => <option key={value} value={value}>{value}</option>)}
+                <select value={businessType} onChange={(event) => select('business_type', event.target.value)} className="h-10 rounded-xl border border-border/50 bg-background px-3 text-sm">
+                  {businessTypes.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </div>
             </div>
@@ -177,7 +161,7 @@ export function StartupPage() {
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between"><span className="text-muted-foreground">현재 공실률</span><span className="font-semibold">{baseline?.current_vacancy_rate ?? '-'}%</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">3개월 후 예측</span><span className="font-semibold">{baseline?.predicted_vacancy_rate_3m ?? '-'}%</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">1년 이상 생존율</span><span className="font-semibold">{baseline ? `${(baseline.survival_rate_over_1_year * 100).toFixed(1)}%` : '-'}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">1년 이상 생존율</span><span className="font-semibold">{baseline?.survival_rate_over_1_year != null ? `${(baseline.survival_rate_over_1_year * 100).toFixed(1)}%` : '자료 없음'}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">임대료 지표</span><span className="font-semibold">{baseline?.monthly_rent_per_sqm ?? '-'}천원/m2</span></div>
               </div>
             </div>
@@ -190,9 +174,13 @@ export function StartupPage() {
                   <h2 className="text-sm font-semibold text-foreground mb-1">창업 적합도</h2>
                   <p className="text-xs text-muted-foreground">{marketName} · {buildingType} · {businessType}</p>
                 </div>
-                <Badge className={`text-2xl px-5 py-3 border ${gradeInfo.className}`}>{gradeInfo.label}</Badge>
+                {gradeInfo && <Badge className={`text-2xl px-5 py-3 border ${gradeInfo.className}`}>{gradeInfo.label}</Badge>}
               </div>
-              <div className="text-5xl font-bold text-primary mb-4">{suitability}점</div>
+              {suitability != null ? (
+                <div className="text-5xl font-bold text-primary mb-4">{suitability}점</div>
+              ) : (
+                <p className="mb-4 text-sm text-muted-foreground">{baseline ? '1년 생존율 자료가 없어 창업 적합도를 산출할 수 없습니다.' : '상권 자료를 불러오는 중입니다.'}</p>
+              )}
               <div className="grid grid-cols-3 gap-3 text-sm">
                 <div className="rounded-xl bg-card p-4 border border-border/30">
                   <div className="text-xs text-muted-foreground">초기비용 추정</div>
@@ -215,15 +203,19 @@ export function StartupPage() {
                   <TrendingUp className="w-4 h-4 text-primary" />
                   적합도 구성
                 </h2>
-                <ResponsiveContainer width="100%" height={300}>
-                  <RadarChart data={radarData}>
-                    <PolarGrid />
-                    <PolarAngleAxis dataKey="factor" tick={{ fontSize: 11 }} />
-                    <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fontSize: 10 }} />
-                    <Radar name="적합도" dataKey="value" stroke="#10b981" fill="#10b981" fillOpacity={0.55} />
-                    <Tooltip formatter={(value: number) => `${value.toFixed(1)}점`} />
-                  </RadarChart>
-                </ResponsiveContainer>
+                {radarData ? (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <RadarChart data={radarData}>
+                      <PolarGrid />
+                      <PolarAngleAxis dataKey="factor" tick={{ fontSize: 11 }} />
+                      <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fontSize: 10 }} />
+                      <Radar name="적합도" dataKey="value" stroke="#10b981" fill="#10b981" fillOpacity={0.55} />
+                      <Tooltip formatter={(value: number) => `${value.toFixed(1)}점`} />
+                    </RadarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="text-sm text-muted-foreground">구성 지표 자료가 부족합니다.</p>
+                )}
               </div>
 
               <div className="bg-card border border-border/50 rounded-2xl p-6 shadow-sm">

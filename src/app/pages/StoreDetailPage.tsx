@@ -126,7 +126,7 @@ export function StoreDetailPage() {
                 </div>
                 <div className="flex justify-between gap-4">
                   <span className="text-muted-foreground">1년 이상 생존율</span>
-                  <span className="font-semibold text-foreground">{(data.survival_rate_over_1_year * 100).toFixed(1)}%</span>
+                  <span className="font-semibold text-foreground">{data.survival_rate_over_1_year != null ? `${(data.survival_rate_over_1_year * 100).toFixed(1)}%` : '자료 없음'}</span>
                 </div>
                 <div className="flex justify-between gap-4">
                   <span className="text-muted-foreground">직전 폐업 빈도</span>

@@ -36,8 +36,6 @@ interface Translations {
   service_population_desc: string;
   service_tax_payment: string;
   service_tax_desc: string;
-  service_business_permit: string;
-  service_business_desc: string;
   service_support: string;
   service_support_desc: string;
   service_health: string;
@@ -241,8 +239,6 @@ const translations: Record<Language, Translations> = {
     service_population_desc: "지도로 한 눈에 보는 공실 상가",
     service_tax_payment: "공실 상가 검색",
     service_tax_desc: "검색으로 알아보는 공실 상가",
-    service_business_permit: "정책 시뮬레이션",
-    service_business_desc: "정책 반영 시 상가 공실률 변화 예측",
     service_support: "추후 공실 상가 예측",
     service_support_desc: "AI 기반 미래 공실률 예측",
     service_health: "Layanan Kesehatan",
@@ -444,8 +440,6 @@ const translations: Record<Language, Translations> = {
     service_population_desc: "지도로 한 눈에 보는 공실 상가",
     service_tax_payment: "공실 상가 검색",
     service_tax_desc: "검색으로 알아보는 공실 상가",
-    service_business_permit: "정책 시뮬레이션",
-    service_business_desc: "정책 반영 시 상가 공실률 변화 예측",
     service_support: "추후 공실 상가 예측",
     service_support_desc: "AI 기반 미래 공실률 예측",
     service_health: "Health Services",

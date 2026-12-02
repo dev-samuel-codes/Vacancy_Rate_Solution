@@ -56,16 +56,19 @@ class VacancyModelService:
     def __init__(self) -> None:
         load_dotenv(ROOT_DIR / ".env")
         self.model = joblib.load(MODEL_PATH)
-        self.preprocessor: dict[str, Any] = joblib.load(PREPROCESSOR_PATH)
+        # New artifacts carry their input schema so concurrent readers use the matching version.
+        self.preprocessor: dict[str, Any] = getattr(self.model, "preprocessing_", None) or joblib.load(PREPROCESSOR_PATH)
         self.prediction_mode = self.preprocessor.get("prediction_mode", "direct")
         self.columns: list[str] = self.preprocessor["columns"]
         self.categorical_columns: list[str] = self.preprocessor["categorical_columns"]
 
-        numeric_columns = [
-            column
-            for column in self.columns
-            if not any(column.startswith(f"{category}_") for category in self.categorical_columns)
-        ]
+        numeric_columns = self.preprocessor.get("numeric_columns")
+        if numeric_columns is None:
+            numeric_columns = [
+                column
+                for column in self.columns
+                if not any(column.startswith(f"{category}_") for category in self.categorical_columns)
+            ]
         metadata_columns = [
             "date",
             "region",
@@ -115,21 +118,30 @@ class VacancyModelService:
         )
 
     def _feature_frame(self, rows: pd.DataFrame) -> pd.DataFrame:
+        if self.preprocessor.get("input_kind") == "raw_panel":
+            return rows[self.columns]
         raw = rows[[column for column in self.source_columns if column in rows.columns]].copy()
-        features = pd.get_dummies(raw, columns=self.categorical_columns, dtype=int)
+        numeric = self.preprocessor.get("numeric_columns")
+        if numeric is not None:
+            raw[numeric] = raw[numeric].astype("float32")
+        features = pd.get_dummies(raw, columns=self.categorical_columns, dtype=bool)
         return features.reindex(columns=self.columns, fill_value=0)
 
     def _predict_rows(self, rows: pd.DataFrame) -> list[float]:
         if rows.empty:
             return []
         raw_predictions = self.model.predict(self._feature_frame(rows))
-        if self.prediction_mode == "delta":
+        if self.preprocessor.get("target_transform") == "change_from_current":
+            predictions = raw_predictions + rows["industry_adjusted_vacancy_rate"].to_numpy()
+        elif self.prediction_mode == "delta":
             predictions = [
                 _clean_number(row.get("vacancy_rate")) + _clean_number(delta)
                 for (_, row), delta in zip(rows.iterrows(), raw_predictions)
             ]
         else:
             predictions = raw_predictions
+        if "target_transform" in self.preprocessor:
+            predictions = [min(100.0, max(0.0, value)) for value in predictions]
         return [round(_clean_number(value), 2) for value in predictions]
 
     def _record_payload(self, row: pd.Series, predicted: float, include_coordinates: bool = False) -> dict[str, Any]:
@@ -138,6 +150,7 @@ class VacancyModelService:
         model_prediction = round(predicted, 2)
         district_value = row.get("district", "")
         district = "" if pd.isna(district_value) else str(district_value)
+        survival = row.get("industry_survival_rate_over_1_year")
         payload = {
             "id": _encode_id([
                 str(row.get("market_group", "")),
@@ -162,7 +175,7 @@ class VacancyModelService:
             "risk": _risk_label(current, model_prediction),
             "monthly_rent_per_sqm": round(_clean_number(row.get("monthly_rent_per_sqm")), 2),
             "store_count": int(_clean_number(row.get("industry_current_sbiz_store_count"), _clean_number(row.get("current_sbiz_store_count_total")))),
-            "survival_rate_over_1_year": round(_clean_number(row.get("industry_survival_rate_over_1_year")), 3),
+            "survival_rate_over_1_year": None if pd.isna(survival) else round(float(survival), 3),
             "closure_frequency": round(_clean_number(row.get("industry_prev_closure_frequency")), 3),
             "source": str(row.get("target_data_source", "")),
         }
@@ -225,7 +238,19 @@ class VacancyModelService:
         data = self.current_data
         market_groups = sorted(data["market_group"].dropna().unique().tolist())
         default_group = "강남" if "강남" in market_groups else market_groups[0]
-        default_rows = data[data["market_group"] == default_group]
+        choices: dict[str, dict[str, dict[str, list[str]]]] = {}
+        group_keys = ["market_group", "market_name", "building_type_label"]
+        for (group, market, building), rows in data.groupby(group_keys, sort=True):
+            choices.setdefault(group, {}).setdefault(market, {})[building] = sorted(rows["business_type"].unique())
+        markets_by_group = {group: list(markets) for group, markets in choices.items()}
+        buildings_by_market = {
+            group: {name: list(buildings) for name, buildings in markets.items()}
+            for group, markets in choices.items()
+        }
+        default_market = markets_by_group[default_group][0]
+        buildings = choices[default_group][default_market]
+        default_building = "중대형상가" if "중대형상가" in buildings else next(iter(buildings))
+        industries = buildings[default_building]
         return {
             "region": "서울",
             "latest_date": self.latest_date,
@@ -233,14 +258,17 @@ class VacancyModelService:
             "current_row_count": int(len(self.current_data)),
             "prediction_mode": self.prediction_mode,
             "market_groups": market_groups,
-            "market_names": sorted(default_rows["market_name"].dropna().unique().tolist()),
+            "market_names": markets_by_group[default_group],
+            "market_names_by_group": markets_by_group,
+            "building_type_labels_by_market": buildings_by_market,
+            "business_types_by_market_building": choices,
             "building_type_labels": sorted(data["building_type_label"].dropna().unique().tolist()),
             "business_types": sorted(data["business_type"].dropna().unique().tolist()),
             "defaults": {
                 "market_group": default_group,
-                "market_name": str(default_rows["market_name"].dropna().iloc[0]),
-                "building_type_label": "중대형상가" if "중대형상가" in set(data["building_type_label"]) else str(data["building_type_label"].dropna().iloc[0]),
-                "business_type": "분식" if "분식" in set(data["business_type"]) else str(data["business_type"].dropna().iloc[0]),
+                "market_name": default_market,
+                "building_type_label": default_building,
+                "business_type": "분식" if "분식" in industries else industries[0],
             },
         }
 
@@ -371,10 +399,15 @@ class VacancyModelService:
 
         row = data.tail(1).iloc[0]
         predicted = self._predict_rows(pd.DataFrame([row]))[0]
+        history_column = (
+            "industry_adjusted_vacancy_rate"
+            if self.prediction_mode == "industry_adjusted_direct" and "industry_adjusted_vacancy_rate" in data
+            else "vacancy_rate"
+        )
         history = [
             {
                 "date": str(item["date"]),
-                "vacancy_rate": round(_clean_number(item["vacancy_rate"]), 2),
+                "vacancy_rate": round(_clean_number(item[history_column]), 2),
                 "monthly_rent_per_sqm": round(_clean_number(item["monthly_rent_per_sqm"]), 2),
             }
             for item in data.tail(12).to_dict("records")

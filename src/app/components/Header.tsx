@@ -10,7 +10,6 @@ const navItems = [
   { name: '서울 상권 검색', to: '/search' },
   { name: '서울 공실률 예측', to: '/prediction' },
   { name: '나의 창업 도움받기', to: '/startup' },
-  { name: '정책 시뮬레이션', to: '/simulation' },
 ];
 
 export function Header() {

@@ -23,8 +23,10 @@ dist/
 venv/
 env/
 
-# Sensitive or generated model/data artifacts
+# Generated data and optional local model experiments
 backend/models/*.pkl
+!backend/models/model.pkl
+!backend/models/preprocessor.pkl
 backend/data/
 
 # Local reports, decks, and generated media
@@ -48,8 +50,17 @@ docs/architecture/
 backend/app/data_sources.py
 backend/data_source_notes.md
 backend/scripts/*
+!backend/scripts/build_dataset.py
+!backend/scripts/reb_source.py
+!backend/scripts/seoul_source.py
+!backend/scripts/seoul_survival.py
+!backend/scripts/market_districts.csv
 !backend/scripts/train_model.py
 !backend/scripts/train_delta_model.py
+!backend/scripts/forecast_inputs.py
+!backend/scripts/industry_forecast.py
+!backend/scripts/history_source.py
+!backend/scripts/optimize_quarterly.py
 
 # Local test scripts
 backend/tests

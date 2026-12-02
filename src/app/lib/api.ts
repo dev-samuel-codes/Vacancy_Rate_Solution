@@ -10,6 +10,9 @@ export interface ApiOptions {
   market_names: string[];
   building_type_labels: string[];
   business_types: string[];
+  market_names_by_group?: Record<string, string[]>;
+  building_type_labels_by_market?: Record<string, Record<string, string[]>>;
+  business_types_by_market_building?: Record<string, Record<string, Record<string, string[]>>>;
   defaults: {
     market_group: string;
     market_name: string;
@@ -36,7 +39,7 @@ export interface MarketPrediction {
   risk: string;
   monthly_rent_per_sqm: number;
   store_count: number;
-  survival_rate_over_1_year: number;
+  survival_rate_over_1_year: number | null;
   closure_frequency: number;
   source: string;
   lat?: number;

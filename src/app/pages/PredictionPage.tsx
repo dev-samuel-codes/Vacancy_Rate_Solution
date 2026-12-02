@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Calendar, TrendingUp } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line } from 'recharts';
-import { ApiOptions, MarketPrediction, getMarkets, getOptions, getPrediction } from '../lib/api';
+import { MarketPrediction, getMarkets, getPrediction } from '../lib/api';
+import { useMarketSelection } from '../lib/useMarketSelection';
 
 function riskClass(risk: string) {
   if (risk === '높음') return 'text-red-500 bg-red-100 dark:bg-red-900/30 border-red-200 dark:border-red-800';
@@ -43,43 +44,17 @@ function buildDynamicPercentAxis(values: number[]) {
 }
 
 export function PredictionPage() {
-  const [options, setOptions] = useState<ApiOptions | null>(null);
-  const [marketGroup, setMarketGroup] = useState('');
-  const [marketName, setMarketName] = useState('');
-  const [buildingType, setBuildingType] = useState('');
-  const [businessType, setBusinessType] = useState('');
   const [prediction, setPrediction] = useState<MarketPrediction | null>(null);
   const [comparison, setComparison] = useState<MarketPrediction[]>([]);
-  const [marketNames, setMarketNames] = useState<string[]>([]);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    getOptions()
-      .then((data) => {
-        setOptions(data);
-        setMarketGroup(data.defaults.market_group);
-        setMarketName(data.defaults.market_name);
-        setBuildingType(data.defaults.building_type_label);
-        setBusinessType(data.defaults.business_type);
-      })
-      .catch((err) => setError(err.message));
-  }, []);
-
-  useEffect(() => {
-    if (!options || !marketGroup) return;
-    getMarkets({ market_group: marketGroup, limit: 100 })
-      .then((data) => {
-        const names = Array.from(new Set(data.items.map((item) => item.market_name))).sort();
-        setMarketNames(names);
-        if (!names.includes(marketName)) {
-          setMarketName(names[0] || '');
-        }
-      })
-      .catch((err) => setError(err.message));
-  }, [options, marketGroup]);
+  const {
+    options, marketGroup, marketNames, marketName, buildingTypes, buildingType, businessTypes, businessType, select,
+  } = useMarketSelection(setError);
 
   useEffect(() => {
     if (!marketGroup || !marketName || !buildingType || !businessType) return;
+    let active = true;
+    setPrediction(null);
     getPrediction({
       market_group: marketGroup,
       market_name: marketName,
@@ -87,19 +62,22 @@ export function PredictionPage() {
       business_type: businessType,
     })
       .then((data) => {
+        if (!active) return;
         setPrediction(data);
         setError('');
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => { if (active) setError(err.message); });
 
+    setComparison([]);
     getMarkets({
       market_group: marketGroup,
       market_name: marketName,
       building_type_label: buildingType,
       limit: 20,
     })
-      .then((data) => setComparison(data.items.slice(0, 10)))
-      .catch(() => setComparison([]));
+      .then((data) => { if (active) setComparison(data.items.slice(0, 10)); })
+      .catch(() => { if (active) setComparison([]); });
+    return () => { active = false; };
   }, [marketGroup, marketName, buildingType, businessType]);
 
   const trend = useMemo(() => {
@@ -152,17 +130,17 @@ export function PredictionPage() {
               </h2>
 
               <div className="space-y-3">
-                <select value={marketGroup} onChange={(event) => setMarketGroup(event.target.value)} className="w-full h-10 rounded-xl border border-border/50 bg-background text-foreground text-sm px-3">
+                <select value={marketGroup} onChange={(event) => select('market_group', event.target.value)} className="w-full h-10 rounded-xl border border-border/50 bg-background text-foreground text-sm px-3">
                   {options?.market_groups.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
-                <select value={marketName} onChange={(event) => setMarketName(event.target.value)} className="w-full h-10 rounded-xl border border-border/50 bg-background text-foreground text-sm px-3">
+                <select value={marketName} onChange={(event) => select('market_name', event.target.value)} className="w-full h-10 rounded-xl border border-border/50 bg-background text-foreground text-sm px-3">
                   {marketNames.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
-                <select value={buildingType} onChange={(event) => setBuildingType(event.target.value)} className="w-full h-10 rounded-xl border border-border/50 bg-background text-foreground text-sm px-3">
-                  {options?.building_type_labels.map((value) => <option key={value} value={value}>{value}</option>)}
+                <select value={buildingType} onChange={(event) => select('building_type_label', event.target.value)} className="w-full h-10 rounded-xl border border-border/50 bg-background text-foreground text-sm px-3">
+                  {buildingTypes.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
-                <select value={businessType} onChange={(event) => setBusinessType(event.target.value)} className="w-full h-10 rounded-xl border border-border/50 bg-background text-foreground text-sm px-3">
-                  {options?.business_types.map((value) => <option key={value} value={value}>{value}</option>)}
+                <select value={businessType} onChange={(event) => select('business_type', event.target.value)} className="w-full h-10 rounded-xl border border-border/50 bg-background text-foreground text-sm px-3">
+                  {businessTypes.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </div>
 
@@ -253,7 +231,7 @@ export function PredictionPage() {
                 </div>
                 <div className="rounded-xl bg-secondary/30 p-3">
                   <div className="text-xs text-muted-foreground">생존율</div>
-                  <div className="font-semibold">{prediction ? `${(prediction.survival_rate_over_1_year * 100).toFixed(1)}%` : '-'}</div>
+                  <div className="font-semibold">{prediction?.survival_rate_over_1_year != null ? `${(prediction.survival_rate_over_1_year * 100).toFixed(1)}%` : '자료 없음'}</div>
                 </div>
                 <div className="rounded-xl bg-secondary/30 p-3">
                   <div className="text-xs text-muted-foreground">출처</div>
