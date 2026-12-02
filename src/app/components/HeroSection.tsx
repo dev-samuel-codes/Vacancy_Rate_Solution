@@ -1,4 +1,4 @@
-import { ArrowRight, Users, FileText, Search, Building, Lightbulb } from 'lucide-react';
+import { ArrowRight, Users, FileText, Search, Lightbulb } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router';
 import { Button } from './ui/button';
@@ -78,13 +78,6 @@ export function HeroSection() {
       subtitle: t.service_startup_desc,
       popular: true,
       path: '/startup'
-    },
-    {
-      icon: Building,
-      title: t.service_business_permit,
-      subtitle: t.service_business_desc,
-      popular: false,
-      path: '/simulation'
     }
   ];
 
@@ -179,7 +172,7 @@ export function HeroSection() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {popularServices.map((service, index) => (
                 <motion.div
                   key={service.title}

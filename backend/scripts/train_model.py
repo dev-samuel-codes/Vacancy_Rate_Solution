@@ -1,177 +1,189 @@
-import joblib
-import pandas as pd
-import matplotlib.pyplot as plt
+"""월별·분기별 관측치에서 정확히 3개월 뒤의 업종 보정 공실률을 학습합니다."""
 
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import joblib
+import numpy as np
+import pandas as pd
+import sklearn
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, r2_score
 
-# 파일 불러오기
-data = pd.read_csv("backend/data/vacancy_rate_model_reinforce_dataset.csv")
 
-
-def nonzero_mape(y_true, y_pred):
-    mask = y_true != 0
-    if not mask.any():
-        return float("nan")
-    return (abs((y_true[mask] - y_pred[mask]) / y_true[mask])).mean()
-
-# 특성값과 타깃값 설정
-# 현재 업종 보정 공실률은 피처로 사용하고, 3개월 뒤 업종 보정 공실률만 타깃으로 학습한다.
-target_source_column = "target_industry_adjusted_vacancy_rate"
-target_column = "target_industry_adjusted_vacancy_rate_3m"
-drop_columns = [
-    # 임대료 변화량 관련 컬럼
-    "lag_3_month_rent_per_sqm",
-    "rent_per_sqm_change_3m",
-
-    # 날짜 문자열 및 기간 컬럼
-    "month_period",
-    "date",
-    "quarter_period",
-
-    # 데이터 출처 관련 컬럼
-    "vacancy_source_statbl_id",
-    "monthly_rent_per_sqm_source_statbl_id",
-    "rent_price_index_source_statbl_id",
-    "target_data_source",
-    "monthly_augmentation_method",
-    "project_feature_source",
-
-    # 정답성 컬럼
-    "target_vacancy_rate",
-    "target_vacancy_rate_3m",
-    "target_industry_adjusted_vacancy_rate",
-    "target_industry_adjusted_vacancy_rate_3m",
-
-    # 데이터 출처 관련 컬럼
-    "industry_feature_source",
-    "industry_feature_geo_level",
-    "industry_adjusted_vacancy_rate_source",
-    "industry_adjusted_vacancy_rate_method",
-
-    # 새 타깃 컬럼
-    target_column,
+BACKEND = Path(__file__).resolve().parents[1]
+DATA_PATH = BACKEND / "data" / "vacancy_rate_model_reinforce_dataset.csv"
+MODEL_DIR = BACKEND / "models"
+CURRENT = "industry_adjusted_vacancy_rate"
+TARGET_SOURCE = "target_industry_adjusted_vacancy_rate"
+TARGET = "target_industry_adjusted_vacancy_rate_3m"
+CATEGORIES = [
+    "region", "district", "district_source", "geo_level", "market_group",
+    "market_name", "building_type", "building_type_label", "business_type",
 ]
-
-# 3개월 뒤 미래예측 타깃값 설정
-data = data.sort_values(["market_name", "building_type", "business_type", "date"])
-data[target_column] = (
-    data.groupby(["market_name", "building_type", "business_type"])[target_source_column]
-    .shift(-3)
-)
-
-# NaN 값 제거
-data = data.dropna(subset=[target_column, "industry_adjusted_vacancy_rate"])
-
-categorical_columns = [
-    "region",
-    "district",
-    "district_source",
-    "geo_level",
-    "market_group",
-    "market_name",
-    "building_type",
-    "building_type_label",
-    "business_type"
-]
-
-# 훈련데이터와 테스트데이터 분리
-train_data = data[data["year"] <= 2023]
-val_data = data[data["year"] == 2024]
-test_data = data[data["year"] >= 2025]
+SERIES = ["market_group", "market_name", "building_type", "business_type"]
+EXCLUDE = {
+    "lag_3_month_rent_per_sqm", "rent_per_sqm_change_3m", "month_period",
+    "date", "quarter_period", "monthly_augmentation_method",
+    "industry_feature_geo_level", "industry_adjusted_vacancy_rate_method",
+}
+PARAMETERS = dict(learning_rate=0.05, max_iter=300, max_leaf_nodes=100, random_state=42)
 
 
-
-# 데이터 필터(특성값과 타깃값 세부설정)
-x_train = train_data.drop(columns=drop_columns, errors="ignore")
-y_train = train_data[target_column]
-x_val = val_data.drop(columns=drop_columns, errors="ignore")
-y_val = val_data[target_column]
-x_test = test_data.drop(columns=drop_columns, errors="ignore")
-y_test = test_data[target_column]
-
-# 문자열을 더미 데이터로 변환
-x_train = pd.get_dummies(x_train, columns=categorical_columns, dtype=int)
-x_val = pd.get_dummies(x_val, columns=categorical_columns, dtype=int)
-x_test = pd.get_dummies(x_test, columns=categorical_columns, dtype=int)
-x_val = x_val.reindex(columns=x_train.columns, fill_value=0)
-x_test = x_test.reindex(columns=x_train.columns, fill_value=0)
-
-# 공실률 예측 회귀 모델 학습
-def vacancy_model(x_train, y_train, x_test, y_test, x_val, y_val, columns):
-    model = HistGradientBoostingRegressor(
-        learning_rate=0.05,
-        max_iter=300,
-        max_leaf_nodes=100,
-        random_state=42
+def labeled_pairs(raw):
+    data = raw.copy()
+    data["date"] = pd.to_datetime(data["date"], errors="raise")
+    if data[SERIES + ["date"]].isna().any().any():
+        raise ValueError("상권 식별자나 기준일이 누락된 행이 있습니다.")
+    data["_month"] = data["date"].dt.to_period("M")
+    data["_quarter"] = data["date"].dt.to_period("Q")
+    # 2024년 3분기에 개편된 조사상권은 같은 이름이라도 이전 표본과 잇지 않습니다.
+    data["_reb_redesign"] = data["_quarter"] >= pd.Period("2024Q3")
+    keys = SERIES + ["_reb_redesign"]
+    if "survey_regime" in data:
+        if data["survey_regime"].isna().any():
+            raise ValueError("조사 체계 식별자가 누락되었습니다.")
+        keys.append("survey_regime")
+    if data.duplicated(keys + ["_month"]).any():
+        raise ValueError("상권·건물 유형·업종 조합에 같은 달 관측치가 중복됩니다.")
+    target_fields = {"date": "_target_date", TARGET_SOURCE: TARGET}
+    if "vacancy_rate" in data:
+        target_fields["vacancy_rate"] = "_future_market"
+    targets = data[keys + ["_month", *target_fields]].rename(columns=target_fields)
+    targets["_month"] -= 3
+    # 월별 원본과 분기말 재구성 자료 모두에서 정확히 3개월 뒤 자료가 있을 때만 연결합니다.
+    pairs = data.drop(columns=[TARGET], errors="ignore").merge(
+        targets, on=keys + ["_month"], validate="one_to_one", how="inner"
     )
+    pairs = pairs.dropna(subset=[CURRENT, TARGET]).sort_values(["date", *SERIES])
+    return pairs
 
-    model.fit(x_train, y_train)
 
-    train_pred = model.predict(x_train)
-    val_pred = model.predict(x_val)
-    test_pred = model.predict(x_test)
+def labeled_splits(raw):
+    pairs = labeled_pairs(raw)
+    origin_year = pairs["date"].dt.year
+    target_year = pairs["_target_date"].dt.year
+    masks = {
+        "train": (origin_year <= 2023) & (target_year <= 2023),
+        "validation": (origin_year == 2024) & (target_year == 2024),
+        "test": (origin_year >= 2025) & (target_year >= 2025),
+    }
+    splits = {name: pairs.loc[mask] for name, mask in masks.items()}
+    if any(frame.empty for frame in splits.values()):
+        raise ValueError("학습·검증·테스트에 각각 한 분기 뒤 정답이 필요합니다.")
+    return splits
 
-    print("\n\n==================================")
-    print("train score")
-    print("MAE: ", mean_absolute_error(y_train, train_pred))
-    print("MAPE(nonzero):", nonzero_mape(y_train, train_pred))
-    print("R2: ", r2_score(y_train, train_pred))
-    print("==================================\n")
-    
-    print("==================================")
-    print("val score")
-    print("MAE:", mean_absolute_error(y_val, val_pred))
-    print("MAPE(nonzero):", nonzero_mape(y_val, val_pred))
-    print("R2:", r2_score(y_val, val_pred))
-    print("==================================\n")
 
-    print("==================================")
-    print("test score")
-    print("테스트 MAE:", mean_absolute_error(y_test, test_pred))
-    print("테스트 MAPE(nonzero):", nonzero_mape(y_test, test_pred))
-    print("테스트 R2:", r2_score(y_test, test_pred))
-    print("=================================")
+def numeric_features(train):
+    return [
+        name for name in train.select_dtypes(include=["number", "bool"])
+        if name not in CATEGORIES and name not in EXCLUDE
+        and not name.startswith(("_", "target_", "future_", "lead_"))
+        and not name.endswith(("_source", "_source_statbl_id"))
+    ]
 
-    # 학습 모델 저장
-    joblib.dump(model, "backend/models/model.pkl")
-    joblib.dump(
-        {
-            "columns": columns,
-            "drop_columns": drop_columns,
-            "categorical_columns": categorical_columns,
-            "target_column": target_column,
-            "target_source_column": target_source_column,
-            "prediction_mode": "industry_adjusted_direct",
-        },
-       "backend/models/preprocessor.pkl"
-    )
 
-vacancy_model(x_train, y_train, x_test, y_test, x_val, y_val, x_train.columns.tolist())
+def feature_frame(data, numeric, columns=None):
+    frame = data[numeric + CATEGORIES].copy()
+    frame[numeric] = frame[numeric].astype("float32")
+    frame = pd.get_dummies(frame, columns=CATEGORIES, dtype=bool)
+    if columns is not None:
+        frame = frame.reindex(columns=columns, fill_value=False)
+    return frame
 
-# 그래프로 확인
-def display(x_train, y_train, x_val, y_val, x_test, y_test):
-    model = joblib.load("backend/models/model.pkl")
 
-    train_pred = model.predict(x_train)
-    val_pred = model.predict(x_val)
-    test_pred = model.predict(x_test)
+def final_prediction(model, transform, x, current):
+    predictions = model.predict(x)
+    if transform == "change_from_current":
+        predictions = predictions + current
+    return np.clip(predictions, 0, 100)
 
-    plt.figure(figsize=(8, 6))
 
-    plt.scatter(y_train, train_pred, alpha=0.2, label="Train")
-    plt.scatter(y_val, val_pred, alpha=0.3, label="Validation")
-    plt.scatter(y_test, test_pred, alpha=0.3, label="Test")
+def score(y, predictions):
+    nonzero = y != 0
+    return {
+        "mae_pp": float(mean_absolute_error(y, predictions)),
+        "r2": float(r2_score(y, predictions)) if len(y) > 1 else None,
+        "nonzero_mape_pct": (
+            float(np.mean(np.abs((y[nonzero] - predictions[nonzero]) / y[nonzero])) * 100)
+            if nonzero.any() else None
+        ),
+    }
 
-    min_value = min(y_train.min(), y_val.min(), y_test.min())
-    max_value = max(y_train.max(), y_val.max(), y_test.max())
 
-    plt.plot([min_value, max_value], [min_value, max_value], color="red")
+def main():
+    raw = pd.read_csv(DATA_PATH, encoding="utf-8-sig", low_memory=False)
+    if {"survey_regime", "industry_adjustment_pp", "quarter_of_year"} <= set(raw):
+        # Direct script invocation also supports the project package used by saved models.
+        import sys
+        sys.path.insert(0, str(BACKEND.parent))
+        from optimize_quarterly import train_quarterly
+        train_quarterly(raw, BACKEND)
+        return
+    splits = labeled_splits(raw)
+    train = splits["train"]
+    numeric = numeric_features(train)
+    x_train = feature_frame(train, numeric)
+    columns = x_train.columns.tolist()
+    x_val = feature_frame(splits["validation"], numeric, columns)
+    y_train = train[TARGET].to_numpy()
+    y_val = splits["validation"][TARGET].to_numpy()
+    current_val = splits["validation"][CURRENT].to_numpy()
 
-    plt.xlabel("Actual Vacancy Rate")
-    plt.ylabel("Predicted Vacancy Rate")
-    plt.title("Actual vs Predicted Vacancy Rate")
-    plt.legend()
-    plt.show()
+    models = {}
+    validation_mae = {}
+    for transform in ("identity", "change_from_current"):
+        model = HistGradientBoostingRegressor(**PARAMETERS)
+        target = y_train if transform == "identity" else y_train - train[CURRENT].to_numpy()
+        model.fit(x_train, target)
+        models[transform] = model
+        pred = final_prediction(model, transform, x_val, current_val)
+        validation_mae[transform] = float(mean_absolute_error(y_val, pred))
 
-display(x_train, y_train, x_val, y_val, x_test, y_test)
+    chosen = min(validation_mae, key=validation_mae.get)
+    model = models[chosen]
+    metrics = {
+        "sklearn_version": sklearn.__version__, "dataset_rows": len(raw),
+        "feature_count": len(columns), "parameters": PARAMETERS, "selected_iterations": model.n_iter_,
+        "target_transform": chosen, "validation_candidate_mae_pp": validation_mae, "splits": {},
+    }
+    # 테스트 데이터는 두 후보 중 하나를 검증 MAE로 결정한 후에만 평가합니다.
+    for name, frame in splits.items():
+        if name == "train":
+            x = x_train
+        elif name == "validation":
+            x = x_val
+        else:
+            x = feature_frame(frame, numeric, columns)
+        current = frame[CURRENT].to_numpy()
+        actual = frame[TARGET].to_numpy()
+        pred = final_prediction(model, chosen, x, current)
+        metrics["splits"][name] = {
+            "rows": len(frame), "origin_quarters": int(frame["_quarter"].nunique()),
+            "origin_dates": sorted(frame.date.dt.strftime("%Y-%m-%d").unique().tolist()),
+            "target_dates": sorted(frame["_target_date"].dt.strftime("%Y-%m-%d").unique().tolist()),
+            "nonzero_targets": int(np.count_nonzero(actual)),
+            "model": score(actual, pred), "persistence": score(actual, current),
+        }
+
+    prep = {
+        "columns": columns, "categorical_columns": CATEGORIES, "numeric_columns": numeric,
+        "drop_columns": [col for col in raw if col not in numeric + CATEGORIES],
+        "target_column": TARGET, "target_source_column": TARGET_SOURCE,
+        "prediction_mode": "industry_adjusted_direct", "target_transform": chosen,
+    }
+    report = json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False)
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=MODEL_DIR) as tmp:
+        staging = Path(tmp)
+        joblib.dump(model, staging / "model.pkl")
+        joblib.dump(prep, staging / "preprocessor.pkl")
+        (staging / "metrics.json").write_text(report + "\n", encoding="utf-8")
+        for name in ("model.pkl", "preprocessor.pkl", "metrics.json"):
+            (staging / name).replace(MODEL_DIR / name)
+    print(report)
+
+
+if __name__ == "__main__":
+    main()

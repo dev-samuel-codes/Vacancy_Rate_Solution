@@ -1,7 +1,6 @@
 import { 
   CreditCard, 
   FileText, 
-  Building, 
   MessageSquare, 
   Hospital, 
   ArrowRight,
@@ -52,16 +51,6 @@ export function QuickAccess() {
       popular: false,
       estimatedTime: '5 menit',
       completedToday: 89
-    },
-    {
-      icon: Building,
-      title: t.service_business_permit,
-      description: t.service_business_desc,
-      href: '#',
-      color: 'primary',
-      popular: true,
-      estimatedTime: '1 hari',
-      completedToday: 23
     },
     {
       icon: MessageSquare,
@@ -145,7 +134,7 @@ export function QuickAccess() {
         </motion.div>
         
         <motion.div 
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 max-w-6xl mx-auto mb-16"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 max-w-6xl mx-auto mb-16"
           variants={containerVariants}
           initial="hidden"
           whileInView="visible"

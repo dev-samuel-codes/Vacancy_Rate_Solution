@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertCircle, Database, MapPin, Search, TrendingUp } from 'lucide-react';
 import { Input } from '../components/ui/input';
@@ -53,7 +53,7 @@ export function SearchPage() {
 
   const marketGroups = options?.market_groups || [];
   const buildingTypes = options?.building_type_labels || [];
-  const businessTypes = useMemo(() => options?.business_types.slice(0, 43) || [], [options]);
+  const businessTypes = options?.business_types ?? [];
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-secondary/20 to-background pt-20">
